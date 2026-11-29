@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
         "طلب انضمام منظمة جديد - HUMANITY ONE",
         "رقم الطلب: " + application.id,
         "اسم المنظمة: " + data.organizationName,
-        "البلد والمدينة: " + data.country + " - " + data.city,
+        "البلد والمدينة: " + data.country + " - " + (data.city || "لم تُذكر"),
         "المجال: " + data.category,
         "",
         "يرجى الاطلاع على طلب الانضمام والتواصل مع الجهة:",
