@@ -11,11 +11,11 @@ const schema = z.object({
   contactName: z.string().trim().min(2).max(100),
   email: z.string().trim().email().max(254),
   country: z.string().trim().min(2).max(80),
-  city: z.string().trim().min(2).max(80),
+  city: z.string().trim().min(2).max(80).optional().or(z.literal("")),
   category: z.enum(["الإغاثة والمساندة الإنسانية", "التعليم والتدريب", "العمل والتمكين الاقتصادي", "الصحة والتعافي المجتمعي"]),
   website: z.string().trim().max(300).optional().or(z.literal("")),
-  areas: z.string().trim().min(5).max(500),
-  description: z.string().trim().min(20).max(2500),
+  areas: z.string().trim().min(5).max(500).optional().or(z.literal("")),
+  description: z.string().trim().min(5).max(2500),
   consent: z.literal(true),
 });
 
@@ -28,16 +28,16 @@ export async function POST(req: NextRequest) {
 
   const data = parsed.data;
   const body = [
-    "طلب انضمام منظمة جديد إلى شبكة HUMANITY ONE",
+    "طلب انضمام جهة أو فريق إلى HUMANITY ONE",
     "",
-    "الاسم القانوني: " + data.organizationName,
+    "اسم الجهة أو الفريق: " + data.organizationName,
     "مسؤول التواصل: " + data.contactName,
-    "البريد الرسمي: " + data.email,
+    "بريد التواصل: " + data.email,
     "البلد: " + data.country,
-    "المدينة: " + data.city,
+    "المدينة: " + (data.city || "لم تُذكر"),
     "المجال: " + data.category,
     "الموقع: " + (data.website || "لم يُذكر"),
-    "مجالات العمل: " + data.areas,
+    "مجالات العمل: " + (data.areas || "يمكن توضيحها لاحقًا"),
     "",
     "نبذة ونطاق الخدمات:",
     data.description,
@@ -68,14 +68,14 @@ export async function POST(req: NextRequest) {
         "طلب انضمام منظمة جديد - HUMANITY ONE",
         "رقم الطلب: " + application.id,
         "اسم المنظمة: " + data.organizationName,
-        "البلد والمدينة: " + data.country + " - " + data.city,
+        "البلد والمدينة: " + data.country + " - " + (data.city || "لم تُذكر"),
         "المجال: " + data.category,
         "",
-        "يرجى مراجعة الطلب والتحقق منه من لوحة الإدارة:",
+        "يرجى الاطلاع على طلب الانضمام والتواصل مع الجهة:",
         "https://humanity-one-wc35.vercel.app/admin/organizations",
         "",
         "تنبيه: هذا إشعار باستلام الطلب فقط، وليس موافقة أو اعتمادًا.",
-      ].join("\\n");
+      ].join("\n");
 
       try {
         await fetch(`https://api.telegram.org/bot${telegramToken}/sendMessage`, {
@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       application,
-      message: "تم تسجيل طلبك داخل HUMANITY ONE، وسيظهر لفريق الإدارة للمراجعة والتحقق. تسجيل الطلب لا يعني اعتماده.",
+      message: "وصلنا طلب انضمامكم. شكرًا لرغبتكم في مساعدة الناس معنا؛ سيتواصل معكم فريق HUMANITY ONE للتعارف والتنسيق.",
     }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "تعذر حفظ الطلب حاليًا. حاول مرة أخرى لاحقًا أو تواصل عبر humanityone.contact@gmail.com." }, { status: 503 });
