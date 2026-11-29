@@ -34,6 +34,7 @@ export default function AdminOrganizationsPage() {
   useEffect(()=>{ void load(); },[]);
   useEffect(()=>{ setDecisionNote(""); setNotice(""); setActivationUrl(""); },[selected]);
   const active = items.find(x=>x.id===selected);
+  const canDecide = actorRole === "SUPER_ADMIN" || actorRole === "MODERATOR";
   async function update(status:string) {
     if (!active || busy) return;
     setBusy(true); setPendingStatus(status); setError(""); setNotice(""); setActivationUrl("");
@@ -67,10 +68,10 @@ export default function AdminOrganizationsPage() {
           <h3 style={{margin:"0 0 8px",fontSize:16}}>قرار بشري مباشر</h3>
           <p style={{color:"#a9bec7",fontSize:13,lineHeight:1.7,marginTop:0}}>يستطيع المشرف المخوّل أو المؤسس اتخاذ القرار دون قائمة موافقات آلية أو شروط تحقق إجبارية. القرار لا يُعد شهادة مستقلة بصحة مستندات المنظمة؛ تبقى مسؤولية التقدير والمراجعة على صاحب القرار.</p>
           <label style={{display:"grid",gap:7,color:"#c7d6dc"}}>ملاحظة القرار (اختيارية)<textarea value={decisionNote} onChange={e=>setDecisionNote(e.target.value)} rows={3} maxLength={1200} style={{width:"100%",padding:10,borderRadius:8,border:"1px solid #38515c",background:"#071923",color:"#f0f7f8"}} placeholder="اكتب سبب القبول أو الرفض أو أي توضيح، إن رغبت."/></label>
-          <p style={{color:"#83d9ce",fontSize:12}}>حسابك الحالي: {roleLabels[actorRole]||actorRole||"—"}</p>
+          <p style={{color:"#83d9ce",fontSize:12}}>حسابك الحالي: {roleLabels[actorRole]||actorRole||"—"}</p>{!canDecide&&<p style={{color:"#f5d98b",fontSize:13}}>عرض الطلبات متاح، لكن اتخاذ القرار محصور في المشرف المخوّل والمؤسس.</p>}
         </div>
         <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:16}}>
-          <button type="button" disabled={busy} onClick={()=>void update("IN_REVIEW")} style={{...button,opacity:busy?0.65:1,cursor:busy?"wait":"pointer"}}>{pendingStatus==="IN_REVIEW"?"جارٍ الحفظ…":"إبقاء قيد المراجعة"}</button>
+          <button type="button" disabled={busy || !canDecide} onClick={()=>void update("IN_REVIEW")} style={{...button,opacity:busy?0.65:1,cursor:busy?"wait":"pointer"}}>{pendingStatus==="IN_REVIEW"?"جارٍ الحفظ…":"إبقاء قيد المراجعة"}</button>
           <button type="button" disabled={busy} onClick={()=>void update("APPROVED")} style={{...button,background:"#174438",opacity:busy?0.65:1,cursor:busy?"wait":"pointer"}}><ShieldCheck size={15} style={{verticalAlign:"middle",marginLeft:5}}/>{pendingStatus==="APPROVED"?"جارٍ الحفظ…":"قبول الطلب"}</button>
           <button type="button" disabled={busy} onClick={()=>void update("REJECTED")} style={{...button,background:"#492832",opacity:busy?0.65:1,cursor:busy?"wait":"pointer"}}>{pendingStatus==="REJECTED"?"جارٍ الحفظ…":"رفض الطلب"}</button>
           <button type="button" disabled={busy} onClick={()=>void update("CLOSED")} style={{...button,opacity:busy?0.65:1,cursor:busy?"wait":"pointer"}}>{pendingStatus==="CLOSED"?"جارٍ الحفظ…":"إغلاق الطلب"}</button>
