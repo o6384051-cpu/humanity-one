@@ -28,11 +28,11 @@ export async function POST(req: NextRequest) {
 
   const data = parsed.data;
   const body = [
-    "طلب انضمام منظمة جديد إلى شبكة HUMANITY ONE",
+    "طلب انضمام جهة أو فريق إلى HUMANITY ONE",
     "",
-    "الاسم القانوني: " + data.organizationName,
+    "اسم الجهة أو الفريق: " + data.organizationName,
     "مسؤول التواصل: " + data.contactName,
-    "البريد الرسمي: " + data.email,
+    "بريد التواصل: " + data.email,
     "البلد: " + data.country,
     "المدينة: " + data.city,
     "المجال: " + data.category,
@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
         "البلد والمدينة: " + data.country + " - " + data.city,
         "المجال: " + data.category,
         "",
-        "يرجى مراجعة الطلب والتحقق منه من لوحة الإدارة:",
+        "يرجى الاطلاع على طلب الانضمام والتواصل مع الجهة:",
         "https://humanity-one-wc35.vercel.app/admin/organizations",
         "",
         "تنبيه: هذا إشعار باستلام الطلب فقط، وليس موافقة أو اعتمادًا.",
@@ -91,7 +91,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       application,
-      message: "تم تسجيل طلبك داخل HUMANITY ONE، وسيظهر لفريق الإدارة للمراجعة والتحقق. تسجيل الطلب لا يعني اعتماده.",
+      message: "وصلنا طلب انضمامكم. شكرًا لرغبتكم في مساعدة الناس معنا؛ سيتواصل معكم فريق HUMANITY ONE للتعارف والتنسيق.",
     }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch {
     return NextResponse.json({ error: "تعذر حفظ الطلب حاليًا. حاول مرة أخرى لاحقًا أو تواصل عبر humanityone.contact@gmail.com." }, { status: 503 });
