@@ -75,7 +75,7 @@ export async function POST(req: NextRequest) {
         "https://humanity-one-wc35.vercel.app/admin/organizations",
         "",
         "تنبيه: هذا إشعار باستلام الطلب فقط، وليس موافقة أو اعتمادًا.",
-      ].join("\\n");
+      ].join("\n");
 
       try {
         await fetch(`https://api.telegram.org/bot${telegramToken}/sendMessage`, {
