@@ -17,27 +17,11 @@ export async function GET() {
   return NextResponse.json({ members, invitations }, { headers: { "Cache-Control": "no-store, private" } });
 }
 
-export async function POST(req: NextRequest) {
-  const session = await getOrganizationSession();
-  if (!session) return NextResponse.json({ error: "سجّل الدخول أولًا." }, { status: 401 });
-  if (session.actorType !== "OWNER" && !session.permissions.includes("MANAGE_MEMBERS")) return NextResponse.json({ error: "إدارة الأعضاء للمالك أو المفوض فقط." }, { status: 403 });
-  const body = await req.json().catch(() => null);
-  const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
-  const name = typeof body?.name === "string" ? body.name.trim().slice(0, 80) : "";
-  const password = typeof body?.password === "string" ? body.password : "";
-  const role = body?.role === "MANAGER" ? "MANAGER" : "SUPERVISOR";
-  const permissions = Array.isArray(body?.permissions) ? body.permissions.filter((p: unknown) => ["VIEW_DATA", "MANAGE_MEMBERS", "MANAGE_RECORDS"].includes(String(p))) : ["VIEW_DATA"];
-  if (!/^\S+@\S+\.\S+$/.test(email) || !name || password.length < 12) return NextResponse.json({ error: "أدخل اسمًا وبريدًا صحيحًا وكلمة مرور لا تقل عن 12 حرفًا." }, { status: 400 });
-  const [existingOrganization, existingUser] = await Promise.all([prisma.organization.findUnique({ where: { email }, select: { id: true } }), prisma.user.findUnique({ where: { email }, select: { id: true } })]);
-  if (existingOrganization || existingUser) return NextResponse.json({ error: "هذا البريد مرتبط بحساب آخر بالفعل." }, { status: 409 });
-  try {
-    const passwordHash = await bcrypt.hash(password, 12);
-    const member = await prisma.organizationMember.create({ data: { organizationId: session.organizationId, email, name, passwordHash, role, permissions }, select: { id: true, email: true, name: true, role: true, permissions: true, status: true } });
-    return NextResponse.json({ member }, { status: 201 });
-  } catch (error: any) {
-    if (error?.code === "P2002") return NextResponse.json({ error: "هذا البريد مستخدم بالفعل." }, { status: 409 });
-    return NextResponse.json({ error: "تعذر إنشاء حساب المشرف." }, { status: 500 });
-  }
+export async function POST(_req: NextRequest) {
+  return NextResponse.json({
+    error: "لم يعد إنشاء حساب المشرف بكلمة مرور يحددها مسؤول المنظمة متاحًا. اختر ممثلك وأرسل له دعوة آمنة ليُنشئ كلمة مروره بنفسه.",
+    invitationRequired: true,
+  }, { status: 410 });
 }
 
 export async function DELETE(req: NextRequest) {
