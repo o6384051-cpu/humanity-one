@@ -285,6 +285,7 @@ model Organization {
   radarShares RadarRecordShare[]
   radarAuditEvents RadarAuditEvent[]
   members OrganizationMember[]
+  memberInvitations OrganizationMemberInvitation[]
 
   @@index([status, name])
 }
@@ -318,6 +319,21 @@ model OrganizationMessage {
   @@index([senderOrganizationId, createdAt])
 }
 
+
+model OrganizationMemberInvitation {
+  id             String   @id @default(cuid())
+  organizationId String
+  email          String
+  name           String
+  tokenHash      String   @unique
+  expiresAt      DateTime
+  acceptedAt     DateTime?
+  createdAt      DateTime @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, acceptedAt, expiresAt])
+  @@index([email])
+}
 
 model HumanitarianRecord {
   id                    String   @id @default(cuid())
