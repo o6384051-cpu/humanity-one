@@ -153,3 +153,14 @@ test("Gemini endpoint never falls back to an OpenAI key", async () => {
   assert.match(route, /process\.env\.AI_API_KEY\s*\|\|\s*process\.env\.OPENAI_API_KEY/);
   assert.match(route, /خدمة Gemini غير مهيأة/);
 });
+
+
+test("email verification codes use server-keyed HMAC and atomic single-use consumption", async () => {
+  const code = await source("src/lib/email-verification.ts");
+  assert.ok(code.includes('createHmac("sha256", secret)'), "verification code hashes must be keyed by a server secret");
+  assert.ok(code.includes('if (!process.env.JWT_SECRET || (!gmailConfigured && !resendConfigured)) return false;'));
+  assert.ok(code.includes("codeHash: record.codeHash, expiresAt: { gt: now }, attempts: { lt: 5 }"), "wrong-code increments must be bounded and conditional on the current code");
+  assert.ok(code.includes("codeHash: expectedHash, expiresAt: { gt: now }, attempts: { lt: 5 }"), "successful consumption must atomically match the submitted code");
+  assert.ok(code.includes("if (consumed.count !== 1) return false;"), "verification must be single-use under concurrent requests");
+  assert.doesNotMatch(code, /createHash\(["']sha256["']\)/, "a plain SHA-256 of a six-digit code permits offline guessing");
+});
