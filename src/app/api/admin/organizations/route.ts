@@ -32,6 +32,7 @@ const decisionSchema = z.object({
 export async function PATCH(req: NextRequest) {
   const admin = await getAdminSession();
   if (!admin || !hasAdminPermission(admin, "MANAGE_ORGANIZATIONS")) return NextResponse.json({ error: "غير مصرح." }, { status: 403 });
+  if (!["SUPER_ADMIN", "MODERATOR"].includes(admin.role)) return NextResponse.json({ error: "اتخاذ قرار قبول أو رفض الطلب من صلاحية المؤسس أو المشرف المخوّل فقط." }, { status: 403 });
   const parsed = decisionSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "بيانات القرار غير صالحة." }, { status: 400 });
 
