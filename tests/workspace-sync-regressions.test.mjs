@@ -53,3 +53,10 @@ test("cookie-authenticated workspace writes reject cross-origin and origin-less 
   assert.match(route, /if \(!referer\) return false/);
   assert.match(route, /if \(!hasSameOrigin\(req\)\)[\s\S]*status: 403/);
 });
+
+test("workspace migration is idempotent for existing table, index, and foreign key", () => {
+  const migration = readFileSync("prisma/migrations/20261117180000_user_workspace_sync/migration.sql", "utf8");
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS "UserWorkspace"/);
+  assert.match(migration, /CREATE UNIQUE INDEX IF NOT EXISTS "UserWorkspace_userId_key"/);
+  assert.match(migration, /DO \$migration\$[\s\S]*pg_constraint[\s\S]*conrelid = 'public\."UserWorkspace"'::regclass[\s\S]*ADD CONSTRAINT "UserWorkspace_userId_fkey"[\s\S]*\$migration\$/);
+});
