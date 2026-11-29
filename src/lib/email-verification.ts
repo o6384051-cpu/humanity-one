@@ -1,10 +1,12 @@
-import { createHash, randomInt, timingSafeEqual } from "crypto";
+import { createHmac, randomInt, timingSafeEqual } from "crypto";
 import nodemailer from "nodemailer";
 import { prisma } from "@/lib/prisma";
 
-const hashCode = (userId: string, code: string) =>
-  createHash("sha256").update(userId + ":" + code).digest("hex");
-
+function hashCode(userId: string, code: string) {
+  const secret = process.env.JWT_SECRET;
+  if (!secret) throw new Error("JWT_SECRET missing");
+  return createHmac("sha256", secret).update(userId + ":" + code).digest("hex");
+}
 async function sendVerificationEmail(email: string, code: string) {
   const gmailUser = process.env.GMAIL_SMTP_USER;
   const gmailAppPassword = process.env.GMAIL_SMTP_APP_PASSWORD?.replace(/\s/g, "");
@@ -59,7 +61,7 @@ async function sendVerificationEmail(email: string, code: string) {
 export async function issueEmailVerificationCode(userId: string, email: string) {
   const gmailConfigured = Boolean(process.env.GMAIL_SMTP_USER && process.env.GMAIL_SMTP_APP_PASSWORD);
   const resendConfigured = Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL);
-  if (!gmailConfigured && !resendConfigured) return false;
+  if (!process.env.JWT_SECRET || (!gmailConfigured && !resendConfigured)) return false;
 
   const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
@@ -84,18 +86,30 @@ export async function issueEmailVerificationCode(userId: string, email: string) 
 }
 
 export async function consumeEmailVerificationCode(userId: string, suppliedCode: string) {
+  if (!process.env.JWT_SECRET || !/^\d{6}$/.test(suppliedCode)) return false;
+  const now = new Date();
   const record = await prisma.emailVerificationCode.findUnique({ where: { userId } });
-  if (!record || record.expiresAt <= new Date() || record.attempts >= 5 || !/^\d{6}$/.test(suppliedCode)) return false;
-  const actual = Buffer.from(hashCode(userId, suppliedCode));
-  const expected = Buffer.from(record.codeHash);
-  const valid = actual.length === expected.length && timingSafeEqual(actual, expected);
+  if (!record || record.expiresAt <= now || record.attempts >= 5) return false;
+
+  const expectedHash = hashCode(userId, suppliedCode);
+  const actual = Buffer.from(expectedHash);
+  const stored = Buffer.from(record.codeHash);
+  const valid = actual.length === stored.length && timingSafeEqual(actual, stored);
+
   if (!valid) {
-    await prisma.emailVerificationCode.update({ where: { userId }, data: { attempts: { increment: 1 } } });
+    await prisma.emailVerificationCode.updateMany({
+      where: { userId, codeHash: record.codeHash, expiresAt: { gt: now }, attempts: { lt: 5 } },
+      data: { attempts: { increment: 1 } },
+    });
     return false;
   }
-  await prisma.$transaction([
-    prisma.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } }),
-    prisma.emailVerificationCode.delete({ where: { userId } }),
-  ]);
-  return true;
+
+  return prisma.$transaction(async (tx) => {
+    const consumed = await tx.emailVerificationCode.deleteMany({
+      where: { userId, codeHash: expectedHash, expiresAt: { gt: now }, attempts: { lt: 5 },
+    });
+    if (consumed.count !== 1) return false;
+    await tx.user.update({ where: { id: userId }, data: { emailVerifiedAt: now } });
+    return true;
+  });
 }
