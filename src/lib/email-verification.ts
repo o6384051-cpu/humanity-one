@@ -106,7 +106,7 @@ export async function consumeEmailVerificationCode(userId: string, suppliedCode:
 
   return prisma.$transaction(async (tx) => {
     const consumed = await tx.emailVerificationCode.deleteMany({
-      where: { userId, codeHash: expectedHash, expiresAt: { gt: now }, attempts: { lt: 5 },
+      where: { userId, codeHash: expectedHash, expiresAt: { gt: now }, attempts: { lt: 5 } },
     });
     if (consumed.count !== 1) return false;
     await tx.user.update({ where: { id: userId }, data: { emailVerifiedAt: now } });
