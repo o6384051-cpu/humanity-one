@@ -222,7 +222,9 @@ test("beneficiary file storage is server-configured and downloads remain private
   assert.ok(download.includes('"Cache-Control": "private, no-store, max-age=0"'));
   assert.ok(download.includes('"X-Content-Type-Options": "nosniff"'));
   assert.ok(download.includes("Content-Disposition"));
-  assert.ok(adminDownload.includes('["SUPER_ADMIN", "ADMIN", "MODERATOR"].includes(admin.role)'));
+  assert.ok(adminDownload.includes('hasAdminPermission(admin, "MANAGE_ASSISTANCE")'));
+  assert.ok(adminDownload.includes('if (!admin || !hasAdminPermission(admin, "MANAGE_ASSISTANCE"))'));
+  assert.ok(adminDownload.includes('"Cache-Control": "private, no-store, max-age=0"'));
 });
 
 
