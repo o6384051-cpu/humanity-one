@@ -249,3 +249,58 @@ test("radar records expose organization coordinates only to central admins and e
   assert.ok(sharing.includes('record.verificationStatus !== "VERIFIED"'));
   assert.ok(sharing.includes('permission: "VIEW"'));
 });
+
+
+test("organization member administration is tenant-scoped, permission-gated, and never returns password hashes", async () => {
+  const route = await source("src/app/api/organization/members/route.ts");
+  const auth = await source("src/lib/organization-auth.ts");
+  const sessionChecks = route.split("const session = await getOrganizationSession();").length - 1;
+  assert.equal(sessionChecks, 3, "GET, POST, and DELETE must each validate the organization session");
+  const permissionChecks = route.match(/session\.actorType !== "OWNER" && !session\.permissions\.includes\("MANAGE_MEMBERS"\)/g) || [];
+  assert.equal(permissionChecks.length, 3, "all member management operations require owner or delegated permission");
+  assert.ok(route.includes("where: { organizationId: session.organizationId }"));
+  assert.ok(route.includes("organizationId: session.organizationId"));
+  assert.ok(route.includes("permissions.filter((p: unknown) => [\"VIEW_DATA\", \"MANAGE_MEMBERS\", \"MANAGE_RECORDS\"].includes(String(p))"));
+  assert.ok(route.includes("bcrypt.hash(password, 12)"));
+  assert.doesNotMatch(route, /passwordHash:\s*true/);
+  assert.ok(auth.includes('payload.type === "organization-member"'));
+  assert.ok(auth.includes("member.organizationId !== payload.sub"));
+  assert.ok(auth.includes('member.status !== "ACTIVE" || member.organization.status !== "ACTIVE"'));
+});
+
+test("beneficiary notification reads and mark-read operations are owner-scoped and non-cacheable", async () => {
+  const route = await source("src/app/api/beneficiary/notifications/route.ts");
+  assert.ok(route.includes("where: { userId: user.id }"));
+  assert.ok(route.includes("where: { userId: user.id, readAt: null }"));
+  assert.ok(route.includes("id: parsed.data.id!, userId: user.id"));
+  assert.ok(route.includes('Cache-Control": "no-store, private'));
+});
+
+test("radar verification requires central admin, a source, and an audit event", async () => {
+  const route = await source("src/app/api/radar/records/[id]/verify/route.ts");
+  assert.ok(route.includes('["SUPER_ADMIN", "ADMIN"].includes(admin.role)'));
+  assert.ok(route.includes("!existing.sourceName.trim()"));
+  assert.ok(route.includes("prisma.radarAuditEvent.create"));
+  assert.ok(route.includes('verificationStatus === "REJECTED" ? { sharingMode: "PRIVATE" }'));
+  assert.ok(route.includes('verificationStatus === "VERIFIED" ? now : null'));
+});
+
+test("public jobs omit employer contacts and applications require an approved unexpired listing", async () => {
+  const listing = await source("src/app/api/jobs/route.ts");
+  const publicGet = listing.split("export async function GET() {")[1]?.split("export async function POST")[0] || "";
+  const apply = await source("src/app/api/jobs/apply/route.ts");
+  assert.ok(publicGet.includes('status: "APPROVED"'));
+  assert.doesNotMatch(publicGet, /contactPhone|contactEmail|employerAccessHash/);
+  assert.ok(apply.includes('status: "APPROVED"'));
+  assert.ok(apply.includes("expiresAt: { gt: new Date() }"));
+  assert.doesNotMatch(apply, /employerAccessHash|contactPhone|contactEmail/);
+});
+
+test("job moderation requires a validated admin role and only transitions pending listings", async () => {
+  const route = await source("src/app/api/jobs/moderate/route.ts");
+  const adminChecks = route.match(/getAdminSession\(\)/g) || [];
+  assert.equal(adminChecks.length, 2, "GET and POST both validate the admin session");
+  assert.ok(route.includes('["SUPER_ADMIN", "ADMIN", "MODERATOR"].includes(actor.role)'));
+  assert.ok(route.includes('where: { id: body.id, status: "PENDING" }'));
+  assert.ok(route.includes('["APPROVED", "REJECTED"].includes(body.status)'));
+});
