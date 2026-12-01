@@ -304,3 +304,27 @@ test("job moderation requires a validated admin role and only transitions pendin
   assert.ok(route.includes('where: { id: body.id, status: "PENDING" }'));
   assert.ok(route.includes('["APPROVED", "REJECTED"].includes(body.status)'));
 });
+
+
+test("full backups use private staging, strong encryption, archive verification, and checksums", async () => {
+  const script = await source("scripts/backup/humanity-one-full-backup.sh");
+  assert.ok(script.includes("umask 077"));
+  assert.ok(script.includes("pg_dump --dbname=\"service=humanity_one_backup\" --format=custom"));
+  assert.ok(script.includes("pg_restore --list"));
+  assert.ok(script.includes("openssl enc -aes-256-cbc -salt -pbkdf2 -iter 600000 -md sha256"));
+  assert.ok(script.includes("PASS1_LEN < 20"));
+  assert.ok(script.includes("tar -tzf"));
+  assert.ok(script.includes("sha256sum -c checksums.txt"));
+  assert.ok(script.includes("unset PASS1 PASS2 DB_URL"));
+  assert.ok(script.includes("VERCEL Secret-type values are not exportable"));
+});
+
+test("restore helper only accepts an empty disposable database and never creates or drops it", async () => {
+  const script = await source("scripts/backup/verify-restore-to-disposable-db.sh");
+  assert.ok(script.includes("RESTORE-TO-DISPOSABLE-DB"));
+  assert.ok(script.includes("test\", \"restore\", \"sandbox\", \"recovery\", \"staging\""));
+  assert.ok(script.includes("Refusing restore: target database is not empty"));
+  assert.ok(script.includes("pg_restore --exit-on-error"));
+  assert.doesNotMatch(script, /createdb|dropdb|DROP DATABASE|CREATE DATABASE/);
+  assert.ok(script.includes("The disposable database was left intact"));
+});
