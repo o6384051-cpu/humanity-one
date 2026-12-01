@@ -316,13 +316,13 @@ test("full backups use private staging, strong encryption, archive verification,
   assert.ok(script.includes("tar -tzf"));
   assert.ok(script.includes("sha256sum -c checksums.txt"));
   assert.ok(script.includes("unset PASS1 PASS2 DB_URL"));
-  assert.ok(script.includes("VERCEL Secret-type values are not exportable"));
+  assert.ok(script.includes("Vercel Secret-type values are not exportable"));
 });
 
 test("restore helper only accepts an empty disposable database and never creates or drops it", async () => {
   const script = await source("scripts/backup/verify-restore-to-disposable-db.sh");
   assert.ok(script.includes("RESTORE-TO-DISPOSABLE-DB"));
-  assert.ok(script.includes("test\", \"restore\", \"sandbox\", \"recovery\", \"staging\""));
+  assert.ok(script.includes('for word in ("test", "restore", "sandbox", "recovery", "staging")'));
   assert.ok(script.includes("Refusing restore: target database is not empty"));
   assert.ok(script.includes("pg_restore --exit-on-error"));
   assert.doesNotMatch(script, /createdb|dropdb|DROP DATABASE|CREATE DATABASE/);
