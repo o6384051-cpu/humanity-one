@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getOrganizationSession } from "@/lib/organization-auth";
+import { rateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +19,9 @@ export async function POST(req: NextRequest) {
   if (session.actorType !== "OWNER" && !session.permissions.includes("MANAGE_MEMBERS")) {
     return NextResponse.json({ error: "اختيار ممثل المنظمة متاح لمسؤول المنظمة المخوّل فقط." }, { status: 403 });
   }
+
+  const limit = await rateLimit(req, "organization-member-invite", 10, 60 * 60 * 1000, session.organizationId);
+  if (!limit.allowed) return rateLimitResponse(limit.retryAfter, limit.unavailable);
 
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "أدخل اسم الممثل وبريده الإلكتروني بصورة صحيحة." }, { status: 400 });
