@@ -3,6 +3,7 @@ import { createHash } from "crypto";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { rateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,6 +14,9 @@ const schema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const limit = await rateLimit(req, "organization-member-invite-accept", 20, 15 * 60 * 1000);
+  if (!limit.allowed) return rateLimitResponse(limit.retryAfter, limit.unavailable);
+
   const parsed = schema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "رابط الدعوة غير صالح أو كلمة المرور قصيرة. استخدم 12 حرفًا على الأقل." }, { status: 400 });
 
