@@ -9,6 +9,14 @@ type TelegramApiResponse = { ok?: boolean; description?: string; result?: { user
 const appUrl = () => (process.env.NEXT_PUBLIC_APP_URL || "https://humanity-one-wc35.vercel.app").replace(/\/$/, "");
 const token = () => process.env.TELEGRAM_BOT_TOKEN;
 
+/** Validate Telegram's secret header without leaking timing information. */
+export function isValidTelegramWebhookSecret(received: string | null, expected: string | undefined) {
+  if (!received || !expected) return false;
+  const receivedBytes = Buffer.from(received, "utf8");
+  const expectedBytes = Buffer.from(expected, "utf8");
+  return receivedBytes.length === expectedBytes.length && crypto.timingSafeEqual(receivedBytes, expectedBytes);
+}
+
 export function hashTelegramCode(code: string) {
   return crypto.createHash("sha256").update(code).digest("hex");
 }

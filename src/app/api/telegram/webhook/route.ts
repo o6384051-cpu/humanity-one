@@ -1,12 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "node:crypto";
+import { DeleteObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { prisma } from "@/lib/prisma";
-import { hashTelegramCode, sendTelegramMessage, trackingUrl } from "@/lib/telegram";
+import { beneficiaryBucket, beneficiaryS3 } from "@/lib/beneficiary-file-storage";
+import { hashTelegramCode, isValidTelegramWebhookSecret, sendTelegramMessage, trackingUrl } from "@/lib/telegram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type TelegramMessage = { text?: string; chat?: { id?: number; type?: string }; from?: { id?: number; first_name?: string; username?: string } };
+type TelegramPhoto = { file_id: string; file_size?: number; width?: number; height?: number };
+type TelegramDocument = { file_id: string; file_name?: string; mime_type?: string; file_size?: number };
+type TelegramMessage = { text?: string; caption?: string; photo?: TelegramPhoto[]; document?: TelegramDocument; chat?: { id?: number; type?: string }; from?: { id?: number; first_name?: string; username?: string } };
 type TelegramCallbackQuery = { id?: string; data?: string; message?: TelegramMessage };
 type TelegramUpdate = { update_id?: number; message?: TelegramMessage; callback_query?: TelegramCallbackQuery };
 
@@ -23,9 +27,68 @@ function statusLabel(status: string) {
   return ({ PENDING: "تم الاستلام", IN_REVIEW: "قيد المراجعة", APPROVED: "تمت الموافقة", REJECTED: "لم تتم الموافقة", CLOSED: "مغلق" } as Record<string, string>)[status] || status;
 }
 function supportCode() { return `SUP-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`; }
+const MAX_SUPPORT_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+
+function detectAttachmentMime(bytes: Buffer): "application/pdf" | "image/png" | "image/jpeg" | null {
+  if (bytes.subarray(0, 5).toString("ascii") === "%PDF-") return "application/pdf";
+  if (bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) return "image/png";
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
+  return null;
+}
+
+async function downloadTelegramAttachment(fileId: string, suggestedName: string, declaredMime?: string) {
+  const botToken = process.env.TELEGRAM_BOT_TOKEN;
+  if (!botToken) throw new Error("Telegram is not configured");
+  const fileResponse = await fetch(`https://api.telegram.org/bot${botToken}/getFile?file_id=${encodeURIComponent(fileId)}`, { signal: AbortSignal.timeout(8000) });
+  const fileInfo = await fileResponse.json() as { ok?: boolean; result?: { file_path?: string } };
+  if (!fileInfo.ok || !fileInfo.result?.file_path) throw new Error("Telegram file lookup failed");
+  const response = await fetch(`https://api.telegram.org/file/bot${botToken}/${fileInfo.result.file_path}`, { signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new Error("Telegram file download failed");
+  const contentLength = Number(response.headers.get("content-length") || 0);
+  if (contentLength > MAX_SUPPORT_ATTACHMENT_BYTES) throw new Error("Attachment too large");
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length < 1 || bytes.length > MAX_SUPPORT_ATTACHMENT_BYTES) throw new Error("Attachment too large");
+  const mimeType = detectAttachmentMime(bytes);
+  if (!mimeType || (declaredMime && !["application/pdf", "image/png", "image/jpeg"].includes(declaredMime) && declaredMime !== "image/jpeg")) throw new Error("Unsupported attachment type");
+  const safeName = suggestedName.replaceAll("/", "_").replaceAll("\\", "_").slice(0, 120) || "telegram-attachment";
+  return { bytes, mimeType, safeName };
+}
+
+async function saveSupportAttachment(messageId: string, userId: string, fileId: string, fileName: string, declaredMime?: string) {
+  const file = await downloadTelegramAttachment(fileId, fileName, declaredMime);
+  const id = crypto.randomUUID();
+  const objectKey = `support/${userId}/${messageId}/${id}`;
+  try {
+    await beneficiaryS3().send(new PutObjectCommand({ Bucket: beneficiaryBucket(), Key: objectKey, Body: file.bytes, ContentLength: file.bytes.length, ContentType: file.mimeType, Metadata: { owner: userId, message: messageId } }));
+    return await prisma.mailAttachment.create({ data: { id, messageId, originalName: file.safeName, objectKey, mimeType: file.mimeType, size: file.bytes.length, telegramFileId: fileId } });
+  } catch (error) {
+    try { await beneficiaryS3().send(new DeleteObjectCommand({ Bucket: beneficiaryBucket(), Key: objectKey })); } catch { /* keep the original failure */ }
+    throw error;
+  }
+}
 
 async function identityFor(chatId: number) {
   return prisma.telegramIdentity.findFirst({ where: { chatId: String(chatId) } });
+}
+
+async function handleSupportAttachment(chatId: number, message: TelegramMessage, identity: NonNullable<Awaited<ReturnType<typeof identityFor>>>) {
+  const photo = message.photo?.at(-1);
+  const document = message.document;
+  if (!photo && !document) return false;
+  const fileId = photo?.file_id || document?.file_id;
+  if (!fileId) return false;
+  let ticketId: string | null = null;
+  try {
+    const ticket = await prisma.mailMessage.create({ data: { trackingCode: supportCode(), senderName: identity.firstName || "مستخدم Telegram", department: "support", subject: "مرفق دعم من Telegram", body: message.caption?.trim() || "أرسل المستخدم مرفقًا عبر Telegram.", status: "NEW", direction: "INBOUND", senderUserId: identity.userId } });
+    ticketId = ticket.id;
+    await saveSupportAttachment(ticket.id, identity.userId, fileId, document?.file_name || (photo ? "telegram-photo.jpg" : "telegram-attachment"), document?.mime_type);
+    await prisma.telegramIdentity.update({ where: { id: identity.id }, data: { awaitingSupport: false } });
+    await sendTelegramMessage(chatId, `تم استلام المرفق داخل تذكرة الدعم.\n\nرقم المتابعة: ${ticket.trackingCode}\n\nسيظهر المرفق لفريق الدعم داخل لوحة الإدارة.`, backMenu());
+  } catch {
+    if (ticketId) await prisma.mailMessage.delete({ where: { id: ticketId } }).catch(() => undefined);
+    await sendTelegramMessage(chatId, "تعذر حفظ المرفق. المسموح PDF أو PNG أو JPG وبحد أقصى 4 ميجابايت. أعد المحاولة أو أرسل رسالة نصية.", backMenu());
+  }
+  return true;
 }
 
 async function linkFromCode(code: string, chatId: number, message: TelegramMessage) {
@@ -86,6 +149,16 @@ async function handleText(chatId: number, message: TelegramMessage, text: string
   return sendTelegramMessage(chatId, "لم أفهم الأمر. استخدم /help أو افتح القائمة الرئيسية.", mainMenu());
 }
 
+async function handleIncomingMessage(chatId: number, message: TelegramMessage) {
+  const identity = await identityFor(chatId);
+  if (identity?.awaitingSupport && (message.photo?.length || message.document)) {
+    await handleSupportAttachment(chatId, message, identity);
+    return;
+  }
+  if (message.text?.trim()) await handleText(chatId, message, message.text.trim());
+  else if (message.photo?.length || message.document) await sendTelegramMessage(chatId, "لإرسال مرفق، ابدأ أولًا بالأمر /support ثم أرسل صورة أو مستندًا.", mainMenu());
+}
+
 async function callback(chatId: number, query: TelegramCallbackQuery) {
   if (query.id) await import("@/lib/telegram").then(({ telegramApi }) => telegramApi("answerCallbackQuery", { callback_query_id: query.id }));
   const identity = await identityFor(chatId);
@@ -98,7 +171,7 @@ async function callback(chatId: number, query: TelegramCallbackQuery) {
 
 export async function POST(req: NextRequest) {
   const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
-  if (!expectedSecret || req.headers.get("x-telegram-bot-api-secret-token") !== expectedSecret) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isValidTelegramWebhookSecret(req.headers.get("x-telegram-bot-api-secret-token"), expectedSecret)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const update = (await req.json().catch(() => null)) as TelegramUpdate | null;
   if (update?.update_id == null) return NextResponse.json({ ok: true });
   try {
@@ -108,6 +181,6 @@ export async function POST(req: NextRequest) {
   const callbackQuery = update.callback_query;
   const chatId = message?.chat?.id || callbackQuery?.message?.chat?.id;
   if (!chatId) return NextResponse.json({ ok: true });
-  try { if (callbackQuery) await callback(chatId, callbackQuery); else if (message?.text?.trim()) await handleText(chatId, message, message.text.trim()); } catch { /* Telegram must receive 200 to avoid endless retries. */ }
+  try { if (callbackQuery) await callback(chatId, callbackQuery); else if (message) await handleIncomingMessage(chatId, message); } catch { /* Telegram must receive 200 to avoid endless retries. */ }
   return NextResponse.json({ ok: true });
 }

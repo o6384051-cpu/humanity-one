@@ -223,26 +223,41 @@ model RateLimitBucket {
 }
 
 model MailMessage {
-  id           String        @id @default(cuid())
-  trackingCode String?       @unique
+  id           String           @id @default(cuid())
+  trackingCode String?          @unique
   senderName   String
   senderEmail  String?
-  department   String        @default("support")
+  department   String           @default("support")
   subject      String
-  body         String        @db.Text
-  status       String        @default("NEW")
-  direction    String        @default("INBOUND")
+  body         String           @db.Text
+  status       String           @default("NEW")
+  direction    String           @default("INBOUND")
   senderUserId String?
   parentId     String?
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-  senderUser   User?         @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
-  parent       MailMessage?  @relation("MailThread", fields: [parentId], references: [id], onDelete: Cascade)
-  replies      MailMessage[] @relation("MailThread")
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  senderUser   User?            @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
+  parent       MailMessage?     @relation("MailThread", fields: [parentId], references: [id], onDelete: Cascade)
+  replies      MailMessage[]    @relation("MailThread")
+  attachments  MailAttachment[]
 
   @@index([department, status, createdAt])
   @@index([parentId, createdAt])
   @@index([senderUserId, createdAt])
+}
+
+model MailAttachment {
+  id             String      @id @default(cuid())
+  messageId      String
+  originalName   String
+  objectKey      String      @unique
+  mimeType       String
+  size           Int
+  telegramFileId String?
+  createdAt      DateTime    @default(now())
+  message        MailMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId, createdAt])
 }
 
 model OrganizationLead {

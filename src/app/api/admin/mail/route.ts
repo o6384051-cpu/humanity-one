@@ -11,7 +11,7 @@ export async function GET() {
   const admin = await getAdminSession();
   if (!admin || !hasAdminPermission(admin, "MANAGE_MAIL")) return NextResponse.json({ error: "غير مصرح." }, { status: 403 });
   try {
-    const messages = await prisma.mailMessage.findMany({ where: { parentId: null }, orderBy: { createdAt: "desc" }, take: 100, include: { replies: { orderBy: { createdAt: "asc" } } } });
+    const messages = await prisma.mailMessage.findMany({ where: { parentId: null }, orderBy: { createdAt: "desc" }, take: 100, include: { attachments: true, replies: { orderBy: { createdAt: "asc" }, include: { attachments: true } } } });
     return NextResponse.json({ messages }, { headers: { "Cache-Control": "no-store, private" } });
   } catch { return NextResponse.json({ error: "تعذر تحميل صندوق البريد." }, { status: 503 }); }
 }
