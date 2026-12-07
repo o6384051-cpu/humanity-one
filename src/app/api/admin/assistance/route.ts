@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getAdminSession, hasAdminPermission } from "@/lib/admin-auth";
+import { notifyTelegramUser } from "@/lib/telegram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -67,7 +68,7 @@ export async function PATCH(req: NextRequest) {
     const result = await prisma.$transaction(async (tx) => {
       const current = await tx.assistanceRequest.findUnique({
         where: { id: parsed.data.id },
-        select: { status: true, adminNote: true },
+        select: { status: true, adminNote: true, userId: true, trackingCode: true },
       });
       if (!current) return false;
 
@@ -113,6 +114,20 @@ export async function PATCH(req: NextRequest) {
     });
 
     if (!result) return NextResponse.json({ error: "الطلب غير موجود." }, { status: 404 });
+    if (result) {
+      const current = await prisma.assistanceRequest.findUnique({ where: { id: parsed.data.id }, select: { userId: true, trackingCode: true } });
+      if (current) {
+        const labels: Record<string, string> = { IN_REVIEW: "تحت الدراسة", APPROVED: "تمت الموافقة", REJECTED: "لم تتم الموافقة", CLOSED: "مغلق" };
+        await notifyTelegramUser(current.userId, [
+          "تم تحديث طلب المساعدة الخاص بك",
+          "",
+          `رقم المتابعة: ${current.trackingCode}`,
+          `الحالة الجديدة: ${labels[parsed.data.status] || parsed.data.status}`,
+          "",
+          `للاطلاع على التفاصيل: /status ${current.trackingCode}`,
+        ].join("\n"));
+      }
+    }
     return NextResponse.json({ ok: true });
   } catch {
     return NextResponse.json({ error: "تعذر تحديث الطلب أو تسجيل المراجعة." }, { status: 503 });

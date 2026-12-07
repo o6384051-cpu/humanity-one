@@ -1,173 +1,113 @@
 import { NextRequest, NextResponse } from "next/server";
+import crypto from "node:crypto";
+import { prisma } from "@/lib/prisma";
+import { hashTelegramCode, sendTelegramMessage, trackingUrl } from "@/lib/telegram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-type TelegramChat = { id?: number; type?: string };
-type TelegramMessage = { text?: string; chat?: TelegramChat; from?: { first_name?: string } };
+type TelegramMessage = { text?: string; chat?: { id?: number; type?: string }; from?: { id?: number; first_name?: string; username?: string } };
 type TelegramCallbackQuery = { id?: string; data?: string; message?: TelegramMessage };
-type TelegramUpdate = { message?: TelegramMessage; callback_query?: TelegramCallbackQuery };
-type TelegramKeyboardButton = { text: string; url?: string; callback_data?: string };
+type TelegramUpdate = { update_id?: number; message?: TelegramMessage; callback_query?: TelegramCallbackQuery };
 
-type TelegramApiResponse = { ok?: boolean; description?: string };
+type Markup = { inline_keyboard: { text: string; url?: string; callback_data?: string }[][] };
+const base = () => (process.env.NEXT_PUBLIC_APP_URL || "https://humanity-one-wc35.vercel.app").replace(/\/$/, "");
+const mainMenu = (): Markup => ({ inline_keyboard: [
+  [{ text: "🆘 طلب مساعدة", url: `${base()}/beneficiary` }, { text: "💼 الفرص والوظائف", url: `${base()}/jobs` }],
+  [{ text: "📌 متابعة طلب", callback_data: "status_help" }, { text: "📨 الدعم", callback_data: "support" }],
+  [{ text: "🔔 الإشعارات", callback_data: "notifications" }, { text: "🌐 فتح المنصة", url: base() }],
+] });
+const backMenu = (): Markup => ({ inline_keyboard: [[{ text: "⬅️ القائمة الرئيسية", callback_data: "menu" }]] });
 
-function appUrl() {
-  return (process.env.NEXT_PUBLIC_APP_URL || "https://humanity-one-wc35.vercel.app").replace(/\/$/, "");
+function statusLabel(status: string) {
+  return ({ PENDING: "تم الاستلام", IN_REVIEW: "قيد المراجعة", APPROVED: "تمت الموافقة", REJECTED: "لم تتم الموافقة", CLOSED: "مغلق" } as Record<string, string>)[status] || status;
+}
+function supportCode() { return `SUP-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`; }
+
+async function identityFor(chatId: number) {
+  return prisma.telegramIdentity.findFirst({ where: { chatId: String(chatId) } });
 }
 
-function menuKeyboard(): { inline_keyboard: TelegramKeyboardButton[][] } {
-  const base = appUrl();
-  return {
-    inline_keyboard: [
-      [
-        { text: "🆘 طلب مساعدة", url: `${base}/beneficiary` },
-        { text: "💼 الفرص والوظائف", url: `${base}/jobs` },
-      ],
-      [
-        { text: "🤝 المنظمات والشراكات", url: `${base}/organizations` },
-        { text: "🧠 المساعد الذكي", url: `${base}/ai-core` },
-      ],
-      [
-        { text: "📨 التواصل مع الدعم", callback_data: "support" },
-        { text: "ℹ️ كيف تعمل المنصة؟", callback_data: "about" },
-      ],
-      [{ text: "🌐 فتح HUMANITY ONE", url: base }],
-    ],
-  };
-}
-
-function helpKeyboard(): { inline_keyboard: TelegramKeyboardButton[][] } {
-  return {
-    inline_keyboard: [
-      [{ text: "⬅️ القائمة الرئيسية", callback_data: "menu" }],
-      [{ text: "📨 التواصل مع الدعم", callback_data: "support" }],
-    ],
-  };
-}
-
-async function telegramApi(method: string, body: Record<string, unknown>) {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
-  if (!token) return null;
-
-  const response = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(8000),
+async function linkFromCode(code: string, chatId: number, message: TelegramMessage) {
+  const record = await prisma.telegramLinkCode.findFirst({ where: { codeHash: hashTelegramCode(code), usedAt: null, expiresAt: { gt: new Date() } } });
+  if (!record) { await sendTelegramMessage(chatId, "رابط الربط غير صالح أو انتهت صلاحيته. أنشئ رابطًا جديدًا من حسابك داخل المنصة.", backMenu()); return; }
+  await prisma.$transaction(async (tx) => {
+    await tx.telegramIdentity.deleteMany({ where: { OR: [{ userId: record.userId }, { chatId: String(chatId) }] } });
+    await tx.telegramIdentity.create({ data: { telegramUserId: String(message.from?.id || chatId), chatId: String(chatId), username: message.from?.username, firstName: message.from?.first_name, userId: record.userId } });
+    await tx.telegramLinkCode.update({ where: { id: record.id }, data: { usedAt: new Date() } });
   });
-  return (await response.json().catch(() => null)) as TelegramApiResponse | null;
+  await sendTelegramMessage(chatId, "تم ربط حساب Telegram بحساب HUMANITY ONE بنجاح. ستصلك تحديثات طلباتك هنا، ويمكنك استخدام /myrequests للمتابعة.", mainMenu());
 }
 
-async function sendMessage(chatId: number, text: string, replyMarkup?: { inline_keyboard: TelegramKeyboardButton[][] }) {
-  return telegramApi("sendMessage", {
-    chat_id: chatId,
-    text,
-    reply_markup: replyMarkup,
-    disable_web_page_preview: true,
-  });
+async function handleText(chatId: number, message: TelegramMessage, text: string) {
+  if (text.startsWith("/start link_")) return linkFromCode(text.slice("/start link_".length).trim(), chatId, message);
+  if (text === "/start" || text === "/menu" || text === "القائمة") {
+    return sendTelegramMessage(chatId, "مرحبًا بك في HUMANITY ONE CONNECT. اختر الخدمة المطلوبة:", mainMenu());
+  }
+  const identity = await identityFor(chatId);
+  if (identity?.awaitingSupport && !text.startsWith("/")) {
+    const ticket = await prisma.mailMessage.create({ data: { trackingCode: supportCode(), senderName: identity.firstName || "مستخدم Telegram", department: "support", subject: "رسالة دعم من Telegram", body: text, status: "NEW", direction: "INBOUND", senderUserId: identity.userId } });
+    await prisma.telegramIdentity.update({ where: { id: identity.id }, data: { awaitingSupport: false } });
+    return sendTelegramMessage(chatId, `تم إرسال رسالتك إلى فريق الدعم.\n\nرقم المتابعة: ${ticket.trackingCode}\n\nاستخدم /ticket ${ticket.trackingCode} لمعرفة الحالة.`, backMenu());
+  }
+  if (text === "/help") return sendTelegramMessage(chatId, ["الأوامر المتاحة:", "/start — بدء الاستخدام", "/menu — القائمة", "/link — طريقة ربط الحساب", "/myrequests — طلباتك", "/status HO-XXXXXXXX — متابعة طلب", "/support — رسالة للدعم", "/ticket SUP-XXXXXXXX — متابعة الدعم", "/notifications — تشغيل/إيقاف الإشعارات", "/unlink — إلغاء الربط"].join("\n"), backMenu());
+  if (text === "/link") return sendTelegramMessage(chatId, `لربط الحساب، سجّل الدخول إلى المنصة ثم اطلب رابطًا مؤقتًا من صفحة المستفيد.\n\n${trackingUrl("/beneficiary")}`, backMenu());
+  if (text === "/unlink") {
+    if (!identity) return sendTelegramMessage(chatId, "لا يوجد حساب Telegram مربوط بهذا الحساب.", backMenu());
+    await prisma.telegramIdentity.delete({ where: { id: identity.id } });
+    return sendTelegramMessage(chatId, "تم إلغاء ربط Telegram. ستبقى بياناتك وطلباتك محفوظة داخل المنصة.", backMenu());
+  }
+  if (!identity) return sendTelegramMessage(chatId, "للوصول إلى طلباتك، اربط حسابك أولًا من منصة HUMANITY ONE. استخدم /link لمعرفة الطريقة.", mainMenu());
+  if (text === "/myrequests") {
+    const requests = await prisma.assistanceRequest.findMany({ where: { userId: identity.userId }, orderBy: { createdAt: "desc" }, take: 5, select: { trackingCode: true, status: true, createdAt: true } });
+    if (!requests.length) return sendTelegramMessage(chatId, "لا توجد طلبات مساعدة مرتبطة بحسابك حتى الآن.", mainMenu());
+    return sendTelegramMessage(chatId, ["طلباتك الأخيرة:", ...requests.map(r => `${r.trackingCode} — ${statusLabel(r.status)}`), "", "للتفاصيل: /status HO-XXXXXXXX"].join("\n"), mainMenu());
+  }
+  const statusMatch = text.match(/^\/status\s+(HO-[A-Z0-9]+)$/i);
+  if (statusMatch) {
+    const request = await prisma.assistanceRequest.findFirst({ where: { trackingCode: statusMatch[1].toUpperCase(), userId: identity.userId }, select: { trackingCode: true, status: true, updatedAt: true, adminNote: true } });
+    if (!request) return sendTelegramMessage(chatId, "لم نجد طلبًا بهذا الرقم ضمن حسابك. استخدم /myrequests لعرض أرقامك.", backMenu());
+    return sendTelegramMessage(chatId, [`حالة طلب المساعدة`, `رقم المتابعة: ${request.trackingCode}`, `الحالة: ${statusLabel(request.status)}`, `آخر تحديث: ${request.updatedAt.toLocaleString("ar-EG")}`, request.adminNote ? `ملاحظة الفريق: ${request.adminNote}` : "", "", "التفاصيل الكاملة والملفات تبقى داخل الموقع.",].filter(Boolean).join("\n"), { inline_keyboard: [[{ text: "فتح حسابي بأمان", url: trackingUrl("/beneficiary") }], [{ text: "القائمة الرئيسية", callback_data: "menu" }]] });
+  }
+  if (text === "/support") {
+    await prisma.telegramIdentity.update({ where: { id: identity.id }, data: { awaitingSupport: true } });
+    return sendTelegramMessage(chatId, "اكتب رسالتك الآن في رسالة واحدة. لا ترسل كلمات مرور أو مستندات حساسة عبر Telegram.\n\nللإلغاء استخدم /menu.", backMenu());
+  }
+  const ticketMatch = text.match(/^\/ticket\s+(SUP-[A-Z0-9]+)$/i);
+  if (ticketMatch) {
+    const ticket = await prisma.mailMessage.findFirst({ where: { trackingCode: ticketMatch[1].toUpperCase(), senderUserId: identity.userId, parentId: null }, select: { trackingCode: true, status: true, createdAt: true, replies: { orderBy: { createdAt: "desc" }, take: 1, select: { body: true, createdAt: true } } } });
+    if (!ticket) return sendTelegramMessage(chatId, "لم نجد تذكرة دعم بهذا الرقم ضمن حسابك.", backMenu());
+    return sendTelegramMessage(chatId, [`تذكرة الدعم: ${ticket.trackingCode}`, `الحالة: ${ticket.status}`, `تاريخ الإرسال: ${ticket.createdAt.toLocaleString("ar-EG")}`, ticket.replies[0] ? `آخر رد: ${ticket.replies[0].body}` : "لا يوجد رد بعد."].join("\n"), backMenu());
+  }
+  if (text === "/notifications") {
+    const updated = await prisma.telegramIdentity.update({ where: { id: identity.id }, data: { notifications: !identity.notifications }, select: { notifications: true } });
+    return sendTelegramMessage(chatId, `إشعارات Telegram الآن: ${updated.notifications ? "مفعّلة" : "متوقفة"}.`, mainMenu());
+  }
+  return sendTelegramMessage(chatId, "لم أفهم الأمر. استخدم /help أو افتح القائمة الرئيسية.", mainMenu());
 }
 
-async function answerCallbackQuery(callbackId: string) {
-  return telegramApi("answerCallbackQuery", { callback_query_id: callbackId });
-}
-
-function welcomeText(firstName?: string) {
-  const greeting = firstName ? `مرحبًا ${firstName}،` : "مرحبًا بك،";
-  return [
-    greeting,
-    "أهلًا بك في HUMANITY ONE CONNECT.",
-    "",
-    "اختر الخدمة التي تريد الوصول إليها:",
-    "يمكنك فتح الخدمة من الأزرار التالية، بينما تبقى البيانات الحساسة داخل المنصة الآمنة.",
-  ].join("\n");
-}
-
-async function handleCommand(chatId: number, text: string, firstName?: string) {
-  if (text === "/start" || text.startsWith("/start ")) {
-    await sendMessage(chatId, welcomeText(firstName), menuKeyboard());
-    return;
-  }
-
-  if (text === "/help" || text === "/menu" || text === "القائمة") {
-    await sendMessage(chatId, "هذه قائمة HUMANITY ONE CONNECT. اختر الخدمة المناسبة:", menuKeyboard());
-    return;
-  }
-
-  await sendMessage(
-    chatId,
-    "لم أفهم الأمر بعد. استخدم /start لفتح الخدمات أو /help لعرض المساعدة.",
-    helpKeyboard(),
-  );
-}
-
-async function handleCallback(chatId: number, callback: TelegramCallbackQuery) {
-  const data = callback.data || "";
-  if (callback.id) await answerCallbackQuery(callback.id);
-
-  if (data === "menu") {
-    await sendMessage(chatId, "هذه قائمة HUMANITY ONE CONNECT:", menuKeyboard());
-    return;
-  }
-
-  if (data === "support") {
-    await sendMessage(
-      chatId,
-      [
-        "للتواصل مع فريق الدعم:",
-        "",
-        "1. افتح مركز المراسلات من الرابط التالي.",
-        "2. اكتب رسالتك بوضوح، وسيراجعها الفريق.",
-        "",
-        `${appUrl()}/mail`,
-        "",
-        "لا ترسل كلمات مرور أو مستندات حساسة داخل محادثة تيليجرام.",
-      ].join("\n"),
-      helpKeyboard(),
-    );
-    return;
-  }
-
-  if (data === "about") {
-    await sendMessage(
-      chatId,
-      [
-        "HUMANITY ONE منصة إنسانية تجمع:",
-        "• طلبات المساعدة والدعم.",
-        "• فرص العمل والتمكين.",
-        "• المنظمات والشراكات.",
-        "• المعرفة والمساعد الذكي.",
-        "",
-        "جميع قرارات الاعتماد والمراجعة تتم بشريًا من داخل المنصة.",
-      ].join("\n"),
-      helpKeyboard(),
-    );
-  }
+async function callback(chatId: number, query: TelegramCallbackQuery) {
+  if (query.id) await import("@/lib/telegram").then(({ telegramApi }) => telegramApi("answerCallbackQuery", { callback_query_id: query.id }));
+  const identity = await identityFor(chatId);
+  if (query.data === "menu") return sendTelegramMessage(chatId, "القائمة الرئيسية:", mainMenu());
+  if (query.data === "support") return handleText(chatId, { from: query.message?.from }, "/support");
+  if (query.data === "notifications" && identity) return handleText(chatId, { from: query.message?.from }, "/notifications");
+  if (query.data === "status_help") return sendTelegramMessage(chatId, identity ? "استخدم الأمر /myrequests لعرض أرقام المتابعة، ثم /status HO-XXXXXXXX للتفاصيل." : "اربط حسابك أولًا باستخدام /link.", backMenu());
+  return sendTelegramMessage(chatId, "استخدم /help لعرض المساعدة.", backMenu());
 }
 
 export async function POST(req: NextRequest) {
   const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
-  const receivedSecret = req.headers.get("x-telegram-bot-api-secret-token");
-
-  if (!expectedSecret || !receivedSecret || receivedSecret !== expectedSecret) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
+  if (!expectedSecret || req.headers.get("x-telegram-bot-api-secret-token") !== expectedSecret) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const update = (await req.json().catch(() => null)) as TelegramUpdate | null;
-  const message = update?.message;
-  const callback = update?.callback_query;
-  const chatId = message?.chat?.id || callback?.message?.chat?.id;
-
-  if (!chatId) return NextResponse.json({ ok: true });
-
+  if (update?.update_id == null) return NextResponse.json({ ok: true });
   try {
-    if (callback) {
-      await handleCallback(chatId, callback);
-    } else if (message?.text?.trim()) {
-      await handleCommand(chatId, message.text.trim(), message.from?.first_name);
-    }
-  } catch {
-    // A Telegram delivery failure must not cause Telegram to retry the update indefinitely.
-  }
-
+    await prisma.telegramEvent.create({ data: { updateId: String(update.update_id), eventType: update.callback_query ? "callback_query" : "message", processedAt: new Date() } });
+  } catch { return NextResponse.json({ ok: true }); }
+  const message = update.message;
+  const callbackQuery = update.callback_query;
+  const chatId = message?.chat?.id || callbackQuery?.message?.chat?.id;
+  if (!chatId) return NextResponse.json({ ok: true });
+  try { if (callbackQuery) await callback(chatId, callbackQuery); else if (message?.text?.trim()) await handleText(chatId, message, message.text.trim()); } catch { /* Telegram must receive 200 to avoid endless retries. */ }
   return NextResponse.json({ ok: true });
 }

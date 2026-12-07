@@ -37,6 +37,23 @@ export async function POST() {
     if (!response.ok || !result?.ok) {
       return NextResponse.json({ error: "رفض Telegram إعداد webhook. تحقق من رمز البوت ثم أعد المحاولة." }, { status: 502 });
     }
+    await fetch(`https://api.telegram.org/bot${token}/setMyCommands`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ commands: [
+        { command: "start", description: "بدء الاستخدام" },
+        { command: "menu", description: "القائمة الرئيسية" },
+        { command: "help", description: "عرض الأوامر" },
+        { command: "link", description: "طريقة ربط الحساب" },
+        { command: "myrequests", description: "طلبات المساعدة" },
+        { command: "status", description: "متابعة طلب برقم HO" },
+        { command: "support", description: "التواصل مع الدعم" },
+        { command: "ticket", description: "متابعة تذكرة SUP" },
+        { command: "notifications", description: "إعدادات الإشعارات" },
+        { command: "unlink", description: "إلغاء ربط Telegram" },
+      ] }),
+      signal: AbortSignal.timeout(10000),
+    }).catch(() => undefined);
     return NextResponse.json({
       ok: true,
       message: "تم ربط بوت HUMANITY ONE بنجاح. أرسل /start إلى البوت الآن.",

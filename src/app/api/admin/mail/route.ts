@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getAdminSession, hasAdminPermission } from "@/lib/admin-auth";
+import { notifyTelegramUser } from "@/lib/telegram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -21,10 +22,20 @@ export async function POST(req: NextRequest) {
   const parsed = z.object({ parentId: z.string().min(1), body: z.string().trim().min(2).max(5000) }).safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "الرد غير صالح." }, { status: 400 });
   try {
-    const parent = await prisma.mailMessage.findUnique({ where: { id: parsed.data.parentId }, select: { id: true, parentId: true } });
+    const parent = await prisma.mailMessage.findUnique({ where: { id: parsed.data.parentId }, select: { id: true, parentId: true, senderUserId: true, trackingCode: true } });
     if (!parent || parent.parentId) return NextResponse.json({ error: "المحادثة غير موجودة." }, { status: 404 });
     const reply = await prisma.mailMessage.create({ data: { senderName: admin.name || "إدارة HUMANITY ONE", senderEmail: admin.email, department: "administration", subject: "رد الإدارة", body: parsed.data.body, direction: "OUTBOUND", status: "SENT", senderUserId: admin.id, parentId: parent.id } });
     await prisma.mailMessage.update({ where: { id: parent.id }, data: { status: "REPLIED" } });
+    if (parent.senderUserId) {
+      await notifyTelegramUser(parent.senderUserId, [
+        "لديك رد جديد من فريق HUMANITY ONE",
+        "",
+        `رقم التذكرة: ${parent.trackingCode || parent.id.slice(-8).toUpperCase()}`,
+        `الرد: ${parsed.data.body}`,
+        "",
+        "استخدم /ticket SUP-XXXXXXXX لمتابعة التذكرة.",
+      ].join("\n"));
+    }
     return NextResponse.json({ ok: true, reply }, { status: 201 });
   } catch { return NextResponse.json({ error: "تعذر حفظ الرد." }, { status: 503 }); }
 }

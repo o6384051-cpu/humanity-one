@@ -1,8 +1,10 @@
+import crypto from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getBeneficiarySession } from "@/lib/beneficiary-auth";
 import { rateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { notifyTelegramUser } from "@/lib/telegram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -25,7 +27,7 @@ export async function GET() {
       orderBy: { createdAt: "desc" },
       take: 50,
       select: {
-        id: true, category: true, urgency: true, description: true, city: true, status: true,
+        id: true, trackingCode: true, category: true, urgency: true, description: true, city: true, status: true,
         adminNote: true, reviewedAt: true, createdAt: true, updatedAt: true,
         reviewEvents: {
           select: { id: true, fromStatus: true, toStatus: true, createdAt: true },
@@ -61,8 +63,8 @@ export async function POST(req: NextRequest) {
     const { consent: _consent, ...data } = parsed.data;
     const request = await prisma.$transaction(async (tx) => {
       const created = await tx.assistanceRequest.create({
-        data: { userId: user.id, ...data },
-        select: { id: true, category: true, urgency: true, city: true, status: true, createdAt: true },
+        data: { userId: user.id, trackingCode: `HO-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`, ...data },
+        select: { id: true, trackingCode: true, category: true, urgency: true, city: true, status: true, createdAt: true },
       });
       await tx.assistanceReviewEvent.create({
         data: { requestId: created.id, toStatus: created.status, note: "تم استلام الطلب." },
@@ -78,6 +80,15 @@ export async function POST(req: NextRequest) {
       });
       return created;
     });
+
+    await notifyTelegramUser(user.id, [
+      "تم استلام طلب المساعدة في HUMANITY ONE",
+      "",
+      `رقم المتابعة: ${request.trackingCode}`,
+      "الحالة: تم الاستلام",
+      "",
+      "يمكنك المتابعة من خلال /status " + request.trackingCode,
+    ].join("\n"), { inline_keyboard: [[{ text: "فتح طلباتي بأمان", url: `${(process.env.NEXT_PUBLIC_APP_URL || "https://humanity-one-wc35.vercel.app").replace(/\/$/, "")}/beneficiary` }]] });
 
     return NextResponse.json({
       request,
