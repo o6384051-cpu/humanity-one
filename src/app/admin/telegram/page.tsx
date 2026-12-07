@@ -28,7 +28,7 @@ export default function TelegramSetupPage() {
         {busy ? "جارٍ ربط البوت..." : "ربط البوت الآن"}
       </button>
       {message && <p role="status" style={{ marginTop: 18, padding: 12, borderRadius: 9, background: ok ? "#12352d" : "#3a2525", border: "1px solid " + (ok ? "#28745d" : "#805050") }}>{message}</p>}
-      {ok && <p style={{ color: "#9aabc0", lineHeight: 1.8 }}>افتح @HumanityOneConnectBot وأرسل /start. يجب أن يرد البوت برسالة ترحيب.</p>}
+      {ok && <p style={{ color: "#9aabc0", lineHeight: 1.8 }}>افتح @HumanityOneConnectBot وأرسل /start. سيعرض البوت قائمة تفاعلية لطلبات المساعدة والوظائف والمنظمات والمساعد الذكي والدعم.</p>}
     </section>
   </main>;
 }

@@ -194,3 +194,17 @@ test("desktop navigation shows every destination while mobile keeps the expandab
   assert.match(styles, /\.ho-sidebar\{overflow-y:auto/);
   assert.match(styles, /@media\(max-height:760px\)/);
 });
+
+
+test("Telegram bot exposes a safe interactive menu and accepts callback updates", async () => {
+  const webhook = await source("src/app/api/telegram/webhook/route.ts");
+  const setup = await source("src/app/api/telegram/setup/route.ts");
+  assert.match(webhook, /x-telegram-bot-api-secret-token/);
+  assert.match(webhook, /TELEGRAM_WEBHOOK_SECRET/);
+  assert.match(webhook, /callback_query/);
+  assert.match(webhook, /طلب مساعدة/);
+  assert.match(webhook, /الفرص والوظائف/);
+  assert.match(webhook, /HUMANITY ONE CONNECT/);
+  assert.match(webhook, /لا ترسل كلمات مرور أو مستندات حساسة/);
+  assert.match(setup, /allowed_updates: \["message", "callback_query"\]/);
+});
