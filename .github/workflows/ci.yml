@@ -35,8 +35,10 @@ jobs:
       - name: Install dependencies
         run: npm install --no-audit --no-fund
       - name: Run security regression guards
-        run: node --test tests/*.test.mjs
+        run: npm test
       - name: Generate Prisma client
         run: npx prisma generate
+      - name: Typecheck application
+        run: npm run typecheck
       - name: Build application
         run: npm run build

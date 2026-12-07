@@ -1,12 +1,13 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useLanguage, translateText } from '../components/LanguageProvider';
 import { Home, Bot, FolderKanban, CheckSquare, BookOpen, BarChart3, Settings, Search, Bell, Mail, Sun, Leaf, CheckCircle2, Users, Lightbulb, Send, ShieldCheck, HeartHandshake, BadgeInfo, Menu, X, MapPinned } from 'lucide-react';
 
 export default function Dashboard() {
   const router = useRouter();
+  const pathname = usePathname();
   const { language } = useLanguage();
   const tx = (value: string) => translateText(value, language);
   const tr = (ar: string, en: string) => language === 'ar' ? ar : en;
@@ -14,7 +15,13 @@ export default function Dashboard() {
   const [assistantQuery, setAssistantQuery] = useState('');
   const [lightMode, setLightMode] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [servicesOpen, setServicesOpen] = useState(false);
+  const serviceRoutes = ['/ai-core', '/agents', '/memory', '/admin', '/mail', '/verified-sources', '/organizations', '/fees', '/jobs', '/personal-plan', '/resume', '/small-business', '/projects', '/tasks', '/knowledge', '/analytics'];
+  const [servicesOpen, setServicesOpen] = useState(() => serviceRoutes.includes(pathname ?? ''));
+  const isActive = (href: string) => pathname === href || (href !== '/' && Boolean(pathname?.startsWith(`${href}/`)));
+
+  useEffect(() => {
+    if (serviceRoutes.includes(pathname ?? '')) setServicesOpen(true);
+  }, [pathname]);
 
   const openAssistant = (query: string) => {
     const value = query.trim();
@@ -44,30 +51,30 @@ export default function Dashboard() {
         
         {/* القائمة المحدثة بالروابط */}
         <nav className="ho-nav" aria-label={tr("القائمة الرئيسية","Main navigation")} onClick={(event) => { if ((event.target as HTMLElement).closest("a")) setMobileMenuOpen(false); }}>
-          <Link href="/" className="active"><Home size={18} />{tr("الرئيسية","Home")}</Link>
-          <Link href="/ai-core"><Bot size={18} />{tr("المساعد الذكي","AI Assistant")}</Link>
-          <Link href="/radar"><MapPinned size={18} />{tr("الرادار الإنساني","Humanity Radar")}</Link>
-          <Link href="/beneficiary"><HeartHandshake size={18} />{tr("منصة المستفيدين وطلبات المساعدة","Beneficiary Support Requests")}</Link>
-          <Link href="/opportunities"><HeartHandshake size={18} />{tr("مركز الفرص الإنسانية","Humanitarian Opportunities")}</Link>
+          <Link href="/" className={isActive('/') ? "active" : undefined} aria-current={isActive('/') ? "page" : undefined}><Home size={18} />{tr("الرئيسية","Home")}</Link>
+          <Link href="/ai-core" className={isActive('/ai-core') ? "active" : undefined} aria-current={isActive('/ai-core') ? "page" : undefined}><Bot size={18} />{tr("المساعد الذكي","AI Assistant")}</Link>
+          <Link href="/radar" className={isActive('/radar') ? "active" : undefined} aria-current={isActive('/radar') ? "page" : undefined}><MapPinned size={18} />{tr("الرادار الإنساني","Humanity Radar")}</Link>
+          <Link href="/beneficiary" className={isActive('/beneficiary') ? "active" : undefined} aria-current={isActive('/beneficiary') ? "page" : undefined}><HeartHandshake size={18} />{tr("منصة المستفيدين وطلبات المساعدة","Beneficiary Support Requests")}</Link>
+          <Link href="/opportunities" className={isActive('/opportunities') ? "active" : undefined} aria-current={isActive('/opportunities') ? "page" : undefined}><HeartHandshake size={18} />{tr("مركز الفرص الإنسانية","Humanitarian Opportunities")}</Link>
           <div className="ho-nav-group">
-            <button type="button" className="ho-nav-group-toggle" aria-expanded={servicesOpen} aria-controls="ho-more-services" onClick={() => setServicesOpen((open) => !open)}>{tr("باقي الخدمات","More services")} <span className={servicesOpen ? "is-open" : ""} aria-hidden="true">⌄</span></button>
+            <button type="button" className="ho-nav-group-toggle" aria-expanded={servicesOpen} aria-controls="ho-more-services" onClick={() => setServicesOpen((open) => !open)}><span className="ho-nav-group-title">{tr("باقي الخدمات","More services")} <small>16</small></span><span className={`ho-nav-group-arrow${servicesOpen ? " is-open" : ""}`} aria-hidden="true">⌄</span></button>
             <div className={`ho-nav-sub${servicesOpen ? " is-open" : ""}`} id="ho-more-services">
-              <Link href="/ai-core"><Bot size={18} />{tr("مركز الذكاء والعمل الإنساني","Humanitarian AI & Action Hub")}</Link>
-              <Link href="/agents"><Users size={18} />{tr("فريق الوكلاء","Agent Team")}</Link>
-              <Link href="/memory"><BookOpen size={18} />{tr("الذاكرة والخصوصية","Memory & Privacy")}</Link>
-              <Link href="/admin"><ShieldCheck size={18} />{tr("إدارة المنظومة","Administration")}</Link>
-              <Link href="/mail"><Mail size={18} />{tr("مركز المراسلات","Internal Mail")}</Link>
-              <Link href="/verified-sources"><BookOpen size={18} />{tr("دليل المصادر الموثوقة","Verified Resources")}</Link>
-              <Link href="/organizations"><HeartHandshake size={18} />{tr("شبكة المنظمات والشراكات","Organizations & Partnerships")}</Link>
-              <Link href="/fees"><BadgeInfo size={18} />{tr("الرسوم والخدمات المجانية","Fees & Free Services")}</Link>
-              <Link href="/jobs"><Users size={18} />{tr("سوق العمل","Job Marketplace")}</Link>
-              <Link href="/personal-plan"><CheckSquare size={18} />{tr("خطتي الشخصية","My Personal Plan")}</Link>
-              <Link href="/resume"><BookOpen size={18} />{tr("إنشاء سيرة ذاتية","Build a Resume")}</Link>
-              <Link href="/small-business"><Leaf size={18} />{tr("تخطيط مشروع صغير","Small Business Planner")}</Link>
-              <Link href="/projects"><FolderKanban size={18} />{tr("المشاريع","Projects")}</Link>
-              <Link href="/tasks"><CheckSquare size={18} />{tr("المهام","Tasks")}</Link>
-              <Link href="/knowledge"><BookOpen size={18} />{tr("محرك المعرفة","Knowledge Hub")}</Link>
-              <Link href="/analytics"><BarChart3 size={18} />{tr("التقارير","Analytics")}</Link>
+              <Link href="/ai-core" className={isActive('/ai-core') ? "active" : undefined} aria-current={isActive('/ai-core') ? "page" : undefined}><Bot size={18} />{tr("مركز الذكاء والعمل الإنساني","Humanitarian AI & Action Hub")}</Link>
+              <Link href="/agents" className={isActive('/agents') ? "active" : undefined} aria-current={isActive('/agents') ? "page" : undefined}><Users size={18} />{tr("فريق الوكلاء","Agent Team")}</Link>
+              <Link href="/memory" className={isActive('/memory') ? "active" : undefined} aria-current={isActive('/memory') ? "page" : undefined}><BookOpen size={18} />{tr("الذاكرة والخصوصية","Memory & Privacy")}</Link>
+              <Link href="/admin" className={isActive('/admin') ? "active" : undefined} aria-current={isActive('/admin') ? "page" : undefined}><ShieldCheck size={18} />{tr("إدارة المنظومة","Administration")}</Link>
+              <Link href="/mail" className={isActive('/mail') ? "active" : undefined} aria-current={isActive('/mail') ? "page" : undefined}><Mail size={18} />{tr("مركز المراسلات","Internal Mail")}</Link>
+              <Link href="/verified-sources" className={isActive('/verified-sources') ? "active" : undefined} aria-current={isActive('/verified-sources') ? "page" : undefined}><BookOpen size={18} />{tr("دليل المصادر الموثوقة","Verified Resources")}</Link>
+              <Link href="/organizations" className={isActive('/organizations') ? "active" : undefined} aria-current={isActive('/organizations') ? "page" : undefined}><HeartHandshake size={18} />{tr("شبكة المنظمات والشراكات","Organizations & Partnerships")}</Link>
+              <Link href="/fees" className={isActive('/fees') ? "active" : undefined} aria-current={isActive('/fees') ? "page" : undefined}><BadgeInfo size={18} />{tr("الرسوم والخدمات المجانية","Fees & Free Services")}</Link>
+              <Link href="/jobs" className={isActive('/jobs') ? "active" : undefined} aria-current={isActive('/jobs') ? "page" : undefined}><Users size={18} />{tr("سوق العمل","Job Marketplace")}</Link>
+              <Link href="/personal-plan" className={isActive('/personal-plan') ? "active" : undefined} aria-current={isActive('/personal-plan') ? "page" : undefined}><CheckSquare size={18} />{tr("خطتي الشخصية","My Personal Plan")}</Link>
+              <Link href="/resume" className={isActive('/resume') ? "active" : undefined} aria-current={isActive('/resume') ? "page" : undefined}><BookOpen size={18} />{tr("إنشاء سيرة ذاتية","Build a Resume")}</Link>
+              <Link href="/small-business" className={isActive('/small-business') ? "active" : undefined} aria-current={isActive('/small-business') ? "page" : undefined}><Leaf size={18} />{tr("تخطيط مشروع صغير","Small Business Planner")}</Link>
+              <Link href="/projects" className={isActive('/projects') ? "active" : undefined} aria-current={isActive('/projects') ? "page" : undefined}><FolderKanban size={18} />{tr("المشاريع","Projects")}</Link>
+              <Link href="/tasks" className={isActive('/tasks') ? "active" : undefined} aria-current={isActive('/tasks') ? "page" : undefined}><CheckSquare size={18} />{tr("المهام","Tasks")}</Link>
+              <Link href="/knowledge" className={isActive('/knowledge') ? "active" : undefined} aria-current={isActive('/knowledge') ? "page" : undefined}><BookOpen size={18} />{tr("محرك المعرفة","Knowledge Hub")}</Link>
+              <Link href="/analytics" className={isActive('/analytics') ? "active" : undefined} aria-current={isActive('/analytics') ? "page" : undefined}><BarChart3 size={18} />{tr("التقارير","Analytics")}</Link>
             </div>
           </div>
         </nav>

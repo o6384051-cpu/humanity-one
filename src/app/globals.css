@@ -276,3 +276,17 @@ img, video, canvas, iframe {
 /* Keep the services section expandable on both desktop and mobile. */
 .ho-nav-sub { display: none; }
 .ho-nav-sub.is-open { display: grid; }
+
+/* Refined desktop navigation: make the expandable section discoverable and its scroll area obvious. */
+.ho-nav-group-toggle{min-height:42px;position:relative}
+.ho-nav-group-title{display:flex;align-items:center;gap:8px;min-width:0}
+.ho-nav-group-title small{display:inline-grid;place-items:center;min-width:20px;height:18px;padding:0 5px;border:1px solid rgba(105,216,209,.24);border-radius:999px;color:#73dcd5;background:rgba(56,185,183,.1);font-size:9px;font-weight:800;line-height:1}
+.ho-nav-group-arrow{flex:0 0 auto;font-size:16px;line-height:1;color:#70d8d1;transition:transform .18s ease}
+.ho-nav-group-arrow.is-open{transform:rotate(180deg)}
+.ho-nav-group:has(.ho-nav-sub.is-open){border-color:rgba(83,211,205,.28);background:rgba(18,36,52,.78)}
+.ho-nav-sub>a.active{background:linear-gradient(90deg,rgba(56,185,183,.1),rgba(45,157,174,.24));color:#75e3dc;border:1px solid rgba(83,211,205,.18)}
+.ho-nav-sub>a.active svg{color:#75e3dc}
+@media (min-width:761px){
+  .ho-nav{scrollbar-gutter:stable;padding-left:2px;padding-right:2px}
+  .ho-nav:after{content:'';display:block;flex:0 0 5px}
+}
